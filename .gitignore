@@ -1,0 +1,15 @@
+# Python virtual environment & bytecode
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Anki runtime user config (may contain local paths/device IDs)
+addon/meta.json
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.tmp
+*.log
+*.wav

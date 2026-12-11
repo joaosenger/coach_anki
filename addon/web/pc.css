@@ -1,0 +1,249 @@
+.pc-panel {
+  margin: 18px auto 6px auto;
+  max-width: 660px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  border: 1px solid rgba(128, 128, 128, 0.28);
+  background: rgba(128, 128, 128, 0.07);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: left;
+  box-sizing: border-box;
+}
+
+.pc-panel.pc-hidden {
+  display: none;
+}
+
+.pc-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.pc-status-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+
+.pc-meter-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+  margin-left: 6px;
+}
+
+.pc-meter-bar {
+  width: 4px;
+  height: 4px;
+  border-radius: 2px;
+  background: #22a06b;
+  transition: height 60ms linear;
+}
+
+.pc-dot-pulse {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #e53935;
+  display: inline-block;
+  animation: pc-pulse 1.1s infinite ease-in-out;
+}
+
+@keyframes pc-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.8); }
+}
+
+.pc-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+  line-height: 1.8;
+}
+
+.pc-word {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 15px;
+  font-weight: 500;
+  cursor: default;
+  border: 1px solid transparent;
+}
+
+.pc-word-good {
+  background: rgba(34, 160, 107, 0.16);
+  color: #166534;
+}
+
+.pc-word-warn {
+  background: rgba(234, 179, 8, 0.22);
+  color: #854d0e;
+}
+
+.pc-word-bad {
+  background: rgba(239, 68, 68, 0.18);
+  color: #991b1b;
+}
+
+.pc-word-omission {
+  background: rgba(239, 68, 68, 0.14);
+  color: #991b1b;
+  text-decoration: line-through;
+  border-style: dashed;
+  border-color: rgba(239, 68, 68, 0.5);
+}
+
+.pc-word-insertion {
+  background: rgba(147, 51, 234, 0.14);
+  color: #6b21a8;
+  font-style: italic;
+}
+
+.pc-word-target {
+  border-color: #1d8fa3;
+  border-width: 1.5px;
+  font-weight: 700;
+  box-shadow: 0 1px 0 rgba(29, 143, 163, 0.35);
+}
+
+.pc-word-score {
+  font-size: 11px;
+  opacity: 0.72;
+  font-weight: 400;
+}
+
+/* Dark mode support (Anki adds .nightMode / .night_mode on body/html) */
+.nightMode .pc-word-good,
+.night_mode .pc-word-good {
+  background: rgba(34, 197, 94, 0.2);
+  color: #86efac;
+}
+
+.nightMode .pc-word-warn,
+.night_mode .pc-word-warn {
+  background: rgba(250, 204, 21, 0.2);
+  color: #fde047;
+}
+
+.nightMode .pc-word-bad,
+.night_mode .pc-word-bad,
+.nightMode .pc-word-omission,
+.night_mode .pc-word-omission {
+  background: rgba(248, 113, 113, 0.22);
+  color: #fca5a5;
+}
+
+.nightMode .pc-word-insertion,
+.night_mode .pc-word-insertion {
+  background: rgba(192, 132, 252, 0.22);
+  color: #d8b4fe;
+}
+
+.nightMode .pc-word-target,
+.night_mode .pc-word-target {
+  border-color: #38bdf8;
+}
+
+.pc-metrics {
+  font-size: 12.5px;
+  opacity: 0.85;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-bottom: 6px;
+}
+
+.pc-target-line {
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+
+.pc-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.pc-btn {
+  appearance: none;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  background: transparent;
+  color: inherit;
+  border-radius: 6px;
+  padding: 3px 9px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.pc-btn:hover {
+  background: rgba(128, 128, 128, 0.15);
+}
+
+.pc-error {
+  color: #c62828;
+  font-size: 13px;
+}
+
+.nightMode .pc-error,
+.night_mode .pc-error {
+  color: #fca5a5;
+}
+
+.pc-suggestion {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(128, 128, 128, 0.25);
+  font-size: 14px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pc-badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.pc-badge-Easy {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.pc-badge-Good {
+  background: #16a34a;
+  color: #ffffff;
+}
+
+.pc-badge-Hard {
+  background: #d97706;
+  color: #ffffff;
+}
+
+.pc-badge-Again {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.pc-suggestion-reason {
+  font-weight: 400;
+  font-size: 12.5px;
+  opacity: 0.85;
+}

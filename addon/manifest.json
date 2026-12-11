@@ -1,0 +1,6 @@
+{
+  "package": "pronunciation_coach",
+  "name": "Pronunciation Coach",
+  "min_point_version": 240600,
+  "conflicts": []
+}

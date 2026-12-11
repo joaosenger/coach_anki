@@ -1,0 +1,4 @@
+# Local GPU Whisper server dependencies (Python 3.12+ / 3.14 Windows + NVIDIA CUDA 12)
+faster-whisper>=1.2.0
+nvidia-cublas-cu12>=12.8.0
+nvidia-cudnn-cu12>=9.0.0
