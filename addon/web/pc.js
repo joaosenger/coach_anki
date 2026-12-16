@@ -134,29 +134,55 @@
     if (data.no_speech) {
       html += '<div class="pc-error">🔇 ' + esc(data.reason) + "</div>";
     } else {
+      var level = data.verdict_level || "good";
+      var icon = level === "perfect" || level === "good" ? "✅" : level === "almost" ? "⚠️" : "❌";
+      var title = data.verdict_title || "Avaliação";
+      var sub = data.reason || "";
+      html +=
+        '<div class="pc-verdict pc-verdict-' +
+        esc(level) +
+        '">' +
+        "<span>" +
+        icon +
+        " " +
+        esc(title) +
+        "</span>" +
+        '<span class="pc-verdict-sub">' +
+        esc(sub) +
+        "</span>" +
+        "</div>";
+
       html += '<div class="pc-words">';
       (data.words || []).forEach(function (w) {
         var cls = "pc-word pc-word-" + esc(w.status || "good");
         if (w.is_target) cls += " pc-word-target";
 
-        var tipParts = [w.word + ": " + w.accuracy + "/100"];
-        if (w.error_type === "Mispronunciation" && w.heard && w.heard.toLowerCase() !== w.word.toLowerCase()) {
-          tipParts.push('Whisper ouviu: "' + w.heard + '"');
-        } else if (w.error_type && w.error_type !== "None") {
-          tipParts.push("Erro: " + w.error_type);
+        var tipParts = [w.word];
+        if (w.status === "good") {
+          tipParts.push("Acertou");
+        } else if (w.status === "omission") {
+          tipParts.push("Palavra não ouvida");
+        } else if (w.status === "insertion") {
+          tipParts.push("Palavra extra");
+        } else if (w.heard && w.heard.toLowerCase() !== w.word.toLowerCase()) {
+          tipParts.push('Ouvido: "' + w.heard + '"');
         }
         if (w.is_target) {
-          tipParts.push("Palavra-alvo");
+          tipParts.push("Destaque");
         }
 
-        var badgeText =
-          w.status === "omission"
-            ? "omitida"
-            : w.status === "insertion"
-              ? "+extra"
-              : w.error_type === "Mispronunciation" && w.heard && w.heard.toLowerCase() !== w.word.toLowerCase()
-                ? "≠ " + w.heard
-                : String(w.accuracy);
+        var badgeHtml = "";
+        if (w.status === "omission") {
+          badgeHtml = '<span class="pc-word-score">faltou</span>';
+        } else if (w.status === "insertion") {
+          badgeHtml = '<span class="pc-word-score">+extra</span>';
+        } else if (
+          (w.status === "bad" || w.status === "warn") &&
+          w.heard &&
+          w.heard.toLowerCase() !== w.word.toLowerCase()
+        ) {
+          badgeHtml = '<span class="pc-word-score">≠ ' + esc(w.heard) + "</span>";
+        }
 
         html +=
           '<span class="' +
@@ -165,30 +191,26 @@
           esc(tipParts.join(" · ")) +
           '">' +
           esc(w.word) +
-          '<span class="pc-word-score">' +
-          esc(badgeText) +
-          "</span></span>";
+          badgeHtml +
+          "</span>";
       });
       html += "</div>";
 
-      html += '<div class="pc-metrics">';
-      html += "<span><b>Nota:</b> " + esc(data.pron_score) + "</span>";
-      html += "<span><b>Precisão:</b> " + esc(data.accuracy) + "</span>";
-      html += "<span><b>Fluência:</b> " + esc(data.fluency) + "</span>";
-      html += "<span><b>Completude:</b> " + esc(data.completeness) + "</span>";
+      if (data.recognized_text && level !== "perfect") {
+        html +=
+          '<div class="pc-heard-line">🗣️ <b>Ouvido:</b> "' +
+          esc(data.recognized_text) +
+          '"</div>';
+      }
+
       if (data.elapsed_ms != null) {
         var gpuTag = data.device_info ? " · " + data.device_info : "";
-        html += "<span>⚡ " + esc(data.elapsed_ms) + " ms" + esc(gpuTag) + "</span>";
-      }
-      html += "</div>";
-
-      if (data.target_phrases && data.target_phrases.length && data.target_score != null) {
         html +=
-          '<div class="pc-target-line">🎯 <b>Destaque</b> ("' +
-          esc(data.target_phrases.join(" / ")) +
-          '"): <b>' +
-          esc(data.target_score) +
-          "/100</b></div>";
+          '<div class="pc-metrics"><span>⚡ ' +
+          esc(data.elapsed_ms) +
+          " ms" +
+          esc(gpuTag) +
+          "</span></div>";
       }
     }
 

@@ -252,9 +252,9 @@ class SettingsDialog(QDialog):
         layout.addRow("Atraso após o áudio:", self._delay_spin)
 
         self._vad_spin = QDoubleSpinBox(tab)
-        self._vad_spin.setRange(0.005, 0.20)
+        self._vad_spin.setRange(0.001, 0.20)
         self._vad_spin.setDecimals(3)
-        self._vad_spin.setSingleStep(0.005)
+        self._vad_spin.setSingleStep(0.001)
         self._vad_spin.setValue(self._cfg.vad_threshold)
         self._vad_spin.setToolTip(
             "Aumente se ruído de fundo impedir a parada; diminua se sua voz não for detectada."

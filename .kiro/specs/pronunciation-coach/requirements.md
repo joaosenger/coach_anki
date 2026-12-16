@@ -70,8 +70,8 @@ Cards and note templates are never modified in the Anki database, ensuring full 
 
 #### Acceptance Criteria
 
-1. THE Whisper_Server SHALL run `faster-whisper` (default model `large-v3-turbo`, `device=cuda`, `compute_type=float16`, `beam_size=1`) in an isolated `.venv` with pip-bundled CUDA/cuDNN DLLs registered automatically on Windows.
-2. THE Whisper_Server SHALL decode incoming 16 kHz PCM WAV payloads directly into NumPy `float32` arrays without invoking `ffmpeg` and SHALL warm up CUDA kernels on startup.
+1. THE Whisper_Server SHALL run `faster-whisper` (default model `large-v3-turbo`, `device=cuda`, `compute_type=float16`, `beam_size=5`) in an isolated `.venv` with pip-bundled CUDA/cuDNN DLLs registered automatically on Windows.
+2. THE Whisper_Server SHALL decode incoming 16 kHz PCM WAV payloads directly into NumPy `float32` arrays without invoking `ffmpeg`, remove DC offset, apply automatic peak gain normalization (capped at 12x) for quiet microphones, and warm up CUDA kernels on startup.
 3. THE Whisper_Server SHALL NOT pass the card's reference sentence as `initial_prompt`, ensuring mispronounced words are faithfully transcribed rather than hallucinated as correct.
 4. WHEN a review session begins and `auto_start_server` is enabled, THE Pronunciation_Coach SHALL asynchronously launch the Whisper_Server in the background without displaying a console window (`CREATE_NO_WINDOW`).
 5. WHEN Anki closes (`profile_will_close` / `atexit`), THE Pronunciation_Coach SHALL send `POST /shutdown` to the Whisper_Server so GPU VRAM is released cleanly.
@@ -85,10 +85,10 @@ Cards and note templates are never modified in the Anki database, ensuring full 
 
 #### Acceptance Criteria
 
-1. WHEN the Whisper_Server returns transcribed words with probabilities and timestamps, THE Aligner SHALL perform similarity-weighted dynamic programming alignment against the reference sentence, classifying each token as `None` (match), `Mispronunciation` (substituted or low confidence), `Omission`, or `Insertion`.
-2. WHEN a reference word is aligned as a substitution (`Mispronunciation`), THE Aligner SHALL record the `heard` word so the UI displays `≠ <heard>` on the word chip and in its tooltip.
-3. THE Pronunciation_Coach SHALL display color-coded word chips under the sentence (green ≥ 80, yellow 60–79, red < 60, dashed strikethrough for omissions, purple italic for insertions) with an additional highlight border on Target_Phrase words, supporting both light mode and Anki night mode.
-4. THE Pronunciation_Coach SHALL display overall metrics (overall score, accuracy, fluency, completeness, GPU inference latency in ms) and a dedicated Target_Phrase score line when a target is present.
+1. WHEN the Whisper_Server returns transcribed speech, THE Aligner SHALL perform Duolingo-style dynamic programming alignment against the reference sentence, treating exact matches, common English homophones (e.g., `there`/`their`, `to`/`too`/`two`), contractions (`I'm` ↔ `I am`), hyphenated splits (`left-hand` ↔ `left hand`), and number equivalents as full matches (100%, green) without penalizing low internal Whisper token probabilities.
+2. WHEN a spoken word is closely similar to the expected word (similarity ≥ 0.72 for words ≥ 4 characters), THE Aligner SHALL classify it as `NearMatch` (yellow, 65%) and record the `heard` word; clearly different words SHALL be classified as `Mispronunciation` (red, 0%) and missing words as `Omission`.
+3. THE Pronunciation_Coach SHALL display a clear Duolingo-style verdict banner (`✅ Frase perfeita!`, `✅ Muito bem!`, `⚠️ Quase lá`, or `❌ Tente novamente`) with matched word count (`X/Y palavras`), clean color-coded word chips (showing `≠ <heard>` only for mismatches and `faltou` for omissions), an optional `"Ouvido: ..."` line when imperfect, and GPU latency in ms.
+4. THE Pronunciation_Coach SHALL highlight Target_Phrase words with an accent border and support both light mode and Anki night mode.
 5. THE Pronunciation_Coach SHALL keep the latest recording in a temporary file so the user can click **Ouvir minha voz** without re-triggering automatic recording.
 
 ---

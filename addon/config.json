@@ -3,7 +3,7 @@
   "whisper_model": "large-v3-turbo",
   "whisper_device": "cuda",
   "whisper_compute_type": "float16",
-  "whisper_beam_size": 1,
+  "whisper_beam_size": 5,
   "server_port": 8765,
   "auto_start_server": true,
   "python_path": "",
@@ -15,17 +15,17 @@
       "enabled": true
     }
   },
-  "silence_seconds": 1.2,
+  "silence_seconds": 1.5,
   "max_record_seconds": 12.0,
   "no_speech_timeout_seconds": 5.0,
   "start_delay_ms": 250,
-  "vad_threshold": 0.02,
+  "vad_threshold": 0.007,
   "mic_device_id": "",
   "retry_shortcut": "Ctrl+R",
   "thresholds": {
-    "easy": 90,
+    "easy": 95,
     "good": 75,
     "hard": 55
   },
-  "target_weight": 0.4
+  "target_weight": 0.3
 }

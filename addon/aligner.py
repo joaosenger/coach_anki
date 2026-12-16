@@ -2,35 +2,175 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from difflib import SequenceMatcher
-import re
 from typing import Any
 
 from .text_extract import normalize_word, tokenize_words
 
-# Common contraction / spelling equivalents so valid speech isn't unfairly penalized
-_EQUIVALENT_FORMS: dict[str, str] = {
-    "cannot": "can't",
-    "gonna": "going",
-    "wanna": "want",
-    "ok": "okay",
-    "0": "zero",
-    "1": "one",
-    "2": "two",
-    "3": "three",
-    "4": "four",
-    "5": "five",
-    "6": "six",
-    "7": "seven",
-    "8": "eight",
-    "9": "nine",
-    "10": "ten",
+# Number words so "5" and "five" always match
+_NUMBER_MAP: dict[str, str] = {
+    "0": "zero", "1": "one", "2": "two", "3": "three", "4": "four",
+    "5": "five", "6": "six", "7": "seven", "8": "eight", "9": "nine",
+    "10": "ten", "11": "eleven", "12": "twelve", "13": "thirteen",
+    "14": "fourteen", "15": "fifteen", "16": "sixteen", "17": "seventeen",
+    "18": "eighteen", "19": "nineteen", "20": "twenty", "30": "thirty",
+    "40": "forty", "50": "fifty", "60": "sixty", "70": "seventy",
+    "80": "eighty", "90": "ninety", "100": "hundred",
+    "ok": "okay", "cannot": "can't",
 }
+
+# Common English homophones that sound identical in speech
+_HOMOPHONE_GROUPS: list[tuple[str, ...]] = [
+    ("there", "their", "they're"),
+    ("to", "too", "two"),
+    ("for", "four", "fore"),
+    ("hear", "here"),
+    ("know", "no"),
+    ("new", "knew"),
+    ("right", "write", "rite"),
+    ("our", "hour", "are"),
+    ("one", "won"),
+    ("sun", "son"),
+    ("buy", "by", "bye"),
+    ("see", "sea"),
+    ("be", "bee"),
+    ("wait", "weight"),
+    ("wear", "where"),
+    ("weak", "week"),
+    ("road", "rode"),
+    ("tail", "tale"),
+    ("threw", "through"),
+    ("weather", "whether"),
+    ("pair", "pear", "pare"),
+    ("plain", "plane"),
+    ("peace", "piece"),
+    ("steal", "steel"),
+    ("wood", "would"),
+    ("meet", "meat"),
+    ("break", "brake"),
+    ("flower", "flour"),
+    ("bare", "bear"),
+    ("dear", "deer"),
+    ("fair", "fare"),
+    ("hair", "hare"),
+    ("heal", "heel"),
+    ("hole", "whole"),
+    ("knight", "night"),
+    ("knot", "not"),
+    ("made", "maid"),
+    ("mail", "male"),
+    ("sail", "sale"),
+    ("scene", "seen"),
+    ("sent", "cent", "scent"),
+    ("ate", "eight"),
+    ("blue", "blew"),
+    ("read", "red"),
+    ("eye", "i"),
+    ("hi", "high"),
+    ("its", "it's"),
+    ("whose", "who's"),
+    ("your", "you're"),
+    ("some", "sum"),
+    ("stair", "stare"),
+    ("suite", "sweet"),
+    ("which", "witch"),
+    ("aloud", "allowed"),
+    ("board", "bored"),
+    ("cell", "sell"),
+    ("die", "dye"),
+    ("guessed", "guest"),
+    ("him", "hymn"),
+    ("lessen", "lesson"),
+    ("loan", "lone"),
+    ("morning", "mourning"),
+    ("none", "nun"),
+    ("oar", "or", "ore"),
+    ("passed", "past"),
+    ("pause", "paws"),
+    ("poor", "pour"),
+    ("pray", "prey"),
+    ("rain", "reign", "rein"),
+    ("ring", "wring"),
+    ("role", "roll"),
+    ("root", "route"),
+    ("seam", "seem"),
+    ("sew", "so", "sow"),
+    ("sight", "site", "cite"),
+    ("sole", "soul"),
+    ("throne", "thrown"),
+    ("tide", "tied"),
+    ("toe", "tow"),
+    ("vain", "vein", "vane"),
+    ("waist", "waste"),
+    ("way", "weigh"),
+    ("principle", "principal"),
+    ("than", "then"),
+]
+
+_HOMOPHONE_CANONICAL: dict[str, str] = {}
+for _grp in _HOMOPHONE_GROUPS:
+    _rep = _grp[0]
+    for _w in _grp:
+        _HOMOPHONE_CANONICAL[_w] = _rep
+
+# Two-word expansions mapped back to common contractions
+_EXPANSION_TO_CONTRACTION: dict[tuple[str, str], str] = {
+    ("i", "am"): "i'm",
+    ("you", "are"): "you're",
+    ("we", "are"): "we're",
+    ("they", "are"): "they're",
+    ("he", "is"): "he's",
+    ("she", "is"): "she's",
+    ("it", "is"): "it's",
+    ("that", "is"): "that's",
+    ("there", "is"): "there's",
+    ("what", "is"): "what's",
+    ("who", "is"): "who's",
+    ("let", "us"): "let's",
+    ("do", "not"): "don't",
+    ("does", "not"): "doesn't",
+    ("did", "not"): "didn't",
+    ("can", "not"): "can't",
+    ("will", "not"): "won't",
+    ("would", "not"): "wouldn't",
+    ("could", "not"): "couldn't",
+    ("should", "not"): "shouldn't",
+    ("is", "not"): "isn't",
+    ("are", "not"): "aren't",
+    ("was", "not"): "wasn't",
+    ("were", "not"): "weren't",
+    ("have", "not"): "haven't",
+    ("has", "not"): "hasn't",
+    ("had", "not"): "hadn't",
+    ("i", "have"): "i've",
+    ("you", "have"): "you've",
+    ("we", "have"): "we've",
+    ("they", "have"): "they've",
+    ("i", "will"): "i'll",
+    ("you", "will"): "you'll",
+    ("he", "will"): "he'll",
+    ("she", "will"): "she'll",
+    ("we", "will"): "we'll",
+    ("they", "will"): "they'll",
+    ("i", "would"): "i'd",
+    ("you", "would"): "you'd",
+    ("he", "would"): "he'd",
+    ("she", "would"): "she'd",
+    ("we", "would"): "we'd",
+    ("they", "would"): "they'd",
+}
+
+_CONTRACTION_TO_EXPANSION: dict[str, tuple[str, str]] = {
+    v: k for k, v in _EXPANSION_TO_CONTRACTION.items()
+}
+_CONTRACTION_TO_EXPANSION["gonna"] = ("going", "to")
+_CONTRACTION_TO_EXPANSION["wanna"] = ("want", "to")
+_CONTRACTION_TO_EXPANSION["gotta"] = ("got", "to")
 
 
 @dataclass(frozen=True)
 class SpokenWord:
     word: str
-    probability: float
+    probability: float = 1.0
     start: float = 0.0
     end: float = 0.0
 
@@ -43,7 +183,7 @@ class SpokenWord:
 class WordAssessment:
     word: str
     accuracy: float
-    error_type: str  # "None" | "Mispronunciation" | "Omission" | "Insertion"
+    error_type: str  # "None" | "NearMatch" | "Mispronunciation" | "Omission" | "Insertion"
     heard: str | None = None
     probability: float | None = None
 
@@ -61,6 +201,9 @@ class AssessmentResult:
     fluency: float
     completeness: float
     words: list[WordAssessment]
+    matched_count: int = 0
+    near_count: int = 0
+    total_ref_words: int = 0
     elapsed_ms: float | None = None
     device_info: str = ""
     model_name: str = ""
@@ -68,11 +211,27 @@ class AssessmentResult:
 
 def _canonical(word: str) -> str:
     n = normalize_word(word)
-    return _EQUIVALENT_FORMS.get(n, n)
+    n = _NUMBER_MAP.get(n, n)
+    return n
+
+
+def _are_words_equivalent(ref_norm: str, hyp_norm: str) -> bool:
+    if not ref_norm or not hyp_norm:
+        return False
+    if ref_norm == hyp_norm:
+        return True
+    # Apostrophe-insensitive match (e.g. "jack's" == "jacks")
+    if ref_norm.replace("'", "") == hyp_norm.replace("'", ""):
+        return True
+    # Homophone match (e.g. "there" == "their", "to" == "two")
+    if _HOMOPHONE_CANONICAL.get(ref_norm) and (
+        _HOMOPHONE_CANONICAL.get(ref_norm) == _HOMOPHONE_CANONICAL.get(hyp_norm)
+    ):
+        return True
+    return False
 
 
 def _expand_hyphenated_tokens(words: list[str]) -> list[str]:
-    """Split hyphenated words (e.g. 'left-hand' -> ['left', 'hand']) for fair comparison."""
     out: list[str] = []
     for w in words:
         if "-" in w:
@@ -88,7 +247,6 @@ def _expand_hyphenated_tokens(words: list[str]) -> list[str]:
 def _expand_spoken(spoken_words: list[SpokenWord]) -> list[SpokenWord]:
     out: list[SpokenWord] = []
     for sw in spoken_words:
-        # Whisper sometimes glues punctuation or hyphenated tokens into one word item
         tokens = tokenize_words(sw.word)
         expanded = _expand_hyphenated_tokens(tokens) if tokens else []
         for tok in expanded:
@@ -103,40 +261,50 @@ def _expand_spoken(spoken_words: list[SpokenWord]) -> list[SpokenWord]:
     return out
 
 
+def _reconcile_contractions(ref_norms: list[str], hyp: list[SpokenWord]) -> list[SpokenWord]:
+    """Reconcile contractions in hyp to match the style used in ref (e.g. 'I am' <-> 'I'm')."""
+    ref_set = set(ref_norms)
+    ref_bigrams = {(ref_norms[i], ref_norms[i + 1]) for i in range(len(ref_norms) - 1)}
+
+    # Pass 1: merge two spoken words into a contraction if reference has that contraction
+    merged: list[SpokenWord] = []
+    i = 0
+    while i < len(hyp):
+        if i + 1 < len(hyp):
+            pair = (hyp[i].norm, hyp[i + 1].norm)
+            contracted = _EXPANSION_TO_CONTRACTION.get(pair)
+            if contracted and contracted in ref_set:
+                merged.append(
+                    SpokenWord(
+                        word=contracted,
+                        probability=min(hyp[i].probability, hyp[i + 1].probability),
+                        start=hyp[i].start,
+                        end=hyp[i + 1].end,
+                    )
+                )
+                i += 2
+                continue
+        merged.append(hyp[i])
+        i += 1
+
+    # Pass 2: expand a spoken contraction if reference uses the expanded two-word form
+    final: list[SpokenWord] = []
+    for sw in merged:
+        exp = _CONTRACTION_TO_EXPANSION.get(sw.norm)
+        if exp and exp in ref_bigrams and sw.norm not in ref_set:
+            final.append(SpokenWord(word=exp[0], probability=sw.probability, start=sw.start, end=sw.end))
+            final.append(SpokenWord(word=exp[1], probability=sw.probability, start=sw.start, end=sw.end))
+        else:
+            final.append(sw)
+    return final
+
+
 def _word_similarity(a: str, b: str) -> float:
-    if a == b:
+    if _are_words_equivalent(a, b):
         return 1.0
     if not a or not b:
         return 0.0
-    return SequenceMatcher(None, a, b).ratio()
-
-
-def _probability_to_score(prob: float) -> float:
-    """Calibrate Whisper word probability [0..1] into an intuitive 0..100 pronunciation score."""
-    p = max(0.0, min(1.0, prob))
-    if p >= 0.85:
-        # 0.85..1.00 -> 88..100
-        return 88.0 + (p - 0.85) / 0.15 * 12.0
-    if p >= 0.55:
-        # 0.55..0.85 -> 68..88
-        return 68.0 + (p - 0.55) / 0.30 * 20.0
-    # 0.00..0.55 -> 30..68
-    return 30.0 + (p / 0.55) * 38.0
-
-
-def _compute_fluency(spoken: list[SpokenWord], insertions: int, ref_count: int) -> float:
-    if not spoken:
-        return 0.0
-    score = 100.0
-    # Penalize unusually long hesitations (> 0.65s gap between adjacent spoken words)
-    for i in range(1, len(spoken)):
-        gap = spoken[i].start - spoken[i - 1].end
-        if gap > 0.65:
-            score -= min(20.0, (gap - 0.65) * 18.0)
-    # Penalize extra filler/inserted words
-    if ref_count > 0 and insertions > 0:
-        score -= min(25.0, (insertions / ref_count) * 35.0)
-    return max(0.0, min(100.0, score))
+    return SequenceMatcher(None, a.replace("'", ""), b.replace("'", "")).ratio()
 
 
 def align_transcription(
@@ -148,9 +316,12 @@ def align_transcription(
     device_info: str = "",
     model_name: str = "",
 ) -> AssessmentResult:
-    """Align Whisper transcribed words (with probabilities & timestamps) against reference_text."""
+    """Duolingo-style word alignment: fair, clear match/near/miss scoring without punishing Whisper confidence."""
     ref_raw = _expand_hyphenated_tokens(tokenize_words(reference_text))
     hyp = _expand_spoken(spoken_words)
+
+    if not hyp and recognized_text.strip():
+        hyp = _expand_spoken([SpokenWord(word=t) for t in recognized_text.split() if t.strip()])
 
     if not hyp:
         return AssessmentResult(
@@ -161,17 +332,21 @@ def align_transcription(
             fluency=0.0,
             completeness=0.0,
             words=[],
+            matched_count=0,
+            near_count=0,
+            total_ref_words=len(ref_raw),
             elapsed_ms=elapsed_ms,
             device_info=device_info,
             model_name=model_name,
         )
 
-    n = len(ref_raw)
-    m = len(hyp)
     ref_norms = [_canonical(w) for w in ref_raw]
+    hyp = _reconcile_contractions(ref_norms, hyp)
     hyp_norms = [w.norm for w in hyp]
 
-    # Dynamic programming edit alignment with similarity-weighted substitution cost
+    n = len(ref_raw)
+    m = len(hyp)
+
     INF = 1e9
     dp = [[INF] * (m + 1) for _ in range(n + 1)]
     back: list[list[str]] = [[""] * (m + 1) for _ in range(n + 1)]
@@ -191,7 +366,6 @@ def align_transcription(
                 sub_cost = 0.0
                 op = "eq"
             else:
-                # Similar words prefer substitution (Mispronunciation) over del+ins (cost 2.0)
                 sub_cost = 1.45 - 0.65 * sim
                 op = "sub"
 
@@ -211,7 +385,6 @@ def align_transcription(
             dp[i][j] = best
             back[i][j] = best_op
 
-    # Backtrack
     ops: list[tuple[str, int, int]] = []
     i, j = n, m
     while i > 0 or j > 0:
@@ -230,41 +403,53 @@ def align_transcription(
 
     aligned: list[WordAssessment] = []
     ref_scores: list[float] = []
+    matched_count = 0
+    near_count = 0
     non_omitted = 0
-    insertions = 0
 
     for op, ri, hj in ops:
         if op == "eq":
             sw = hyp[hj]
-            score = _probability_to_score(sw.probability)
-            err = "Mispronunciation" if score < 55.0 else "None"
+            matched_count += 1
+            non_omitted += 1
             aligned.append(
                 WordAssessment(
                     word=ref_raw[ri],
-                    accuracy=score,
-                    error_type=err,
+                    accuracy=100.0,
+                    error_type="None",
                     heard=sw.word,
                     probability=sw.probability,
                 )
             )
-            ref_scores.append(score)
-            non_omitted += 1
+            ref_scores.append(100.0)
         elif op == "sub":
             sw = hyp[hj]
             sim = _word_similarity(ref_norms[ri], hyp_norms[hj])
-            # Partial credit for very close words (e.g. minor ending/vowel slip), capped at 52
-            score = min(52.0, max(10.0, sim * 55.0 * (0.5 + 0.5 * sw.probability)))
-            aligned.append(
-                WordAssessment(
-                    word=ref_raw[ri],
-                    accuracy=score,
-                    error_type="Mispronunciation",
-                    heard=sw.word,
-                    probability=sw.probability,
-                )
-            )
-            ref_scores.append(score)
             non_omitted += 1
+            # Close phonetic/morphological match (e.g. "pack" vs "packed", "student" vs "students")
+            if sim >= 0.72 and len(ref_norms[ri]) >= 4:
+                near_count += 1
+                aligned.append(
+                    WordAssessment(
+                        word=ref_raw[ri],
+                        accuracy=65.0,
+                        error_type="NearMatch",
+                        heard=sw.word,
+                        probability=sw.probability,
+                    )
+                )
+                ref_scores.append(65.0)
+            else:
+                aligned.append(
+                    WordAssessment(
+                        word=ref_raw[ri],
+                        accuracy=0.0,
+                        error_type="Mispronunciation",
+                        heard=sw.word,
+                        probability=sw.probability,
+                    )
+                )
+                ref_scores.append(0.0)
         elif op == "del":
             aligned.append(
                 WordAssessment(
@@ -278,7 +463,6 @@ def align_transcription(
             ref_scores.append(0.0)
         else:
             sw = hyp[hj]
-            insertions += 1
             aligned.append(
                 WordAssessment(
                     word=sw.word,
@@ -291,17 +475,20 @@ def align_transcription(
 
     accuracy = (sum(ref_scores) / len(ref_scores)) if ref_scores else 0.0
     completeness = (non_omitted / n * 100.0) if n > 0 else 0.0
-    fluency = _compute_fluency(hyp, insertions=insertions, ref_count=n)
-    pron_score = max(0.0, min(100.0, 0.60 * accuracy + 0.25 * completeness + 0.15 * fluency))
+    # In Duolingo style, pron_score directly reflects how cleanly the sentence matched
+    pron_score = max(0.0, min(100.0, accuracy))
 
     return AssessmentResult(
         recognition_status="Success",
         recognized_text=recognized_text.strip(),
         pron_score=pron_score,
         accuracy=accuracy,
-        fluency=fluency,
+        fluency=100.0 if non_omitted == n else completeness,
         completeness=completeness,
         words=aligned,
+        matched_count=matched_count,
+        near_count=near_count,
+        total_ref_words=n,
         elapsed_ms=elapsed_ms,
         device_info=device_info,
         model_name=model_name,
@@ -321,7 +508,7 @@ def parse_whisper_server_payload(
         spoken.append(
             SpokenWord(
                 word=w,
-                probability=float(item.get("probability", 0.85)),
+                probability=float(item.get("probability", 1.0)),
                 start=float(item.get("start", 0.0)),
                 end=float(item.get("end", 0.0)),
             )

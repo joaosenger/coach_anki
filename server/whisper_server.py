@@ -57,7 +57,7 @@ def _detect_gpu_name() -> str:
 
 
 def _wav_bytes_to_float32_16k(wav_bytes: bytes) -> Any:
-    """Fast PCM WAV -> 1D float32 numpy array without invoking ffmpeg."""
+    """Fast PCM WAV -> normalized 1D float32 numpy array without invoking ffmpeg."""
     import numpy as np
 
     with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
@@ -78,6 +78,16 @@ def _wav_bytes_to_float32_16k(wav_bytes: bytes) -> Any:
         x_old = np.linspace(0.0, 1.0, num=len(audio), endpoint=False)
         x_new = np.linspace(0.0, 1.0, num=out_len, endpoint=False)
         audio = np.interp(x_new, x_old, audio).astype(np.float32)
+
+    if len(audio) > 0:
+        # Remove DC offset
+        audio = audio - float(np.mean(audio))
+        # Peak normalize quiet microphones (cap gain at 12x to avoid boosting pure silence)
+        peak = float(np.max(np.abs(audio)))
+        if peak > 0.004:
+            gain = min(12.0, 0.90 / peak)
+            if gain > 1.05:
+                audio = np.clip(audio * gain, -1.0, 1.0).astype(np.float32)
 
     return audio
 
@@ -124,7 +134,6 @@ class WhisperEngine:
                 self.actual_compute_type = ctype
             except Exception as gpu_exc:
                 if dev == "cuda":
-                    # Only fall back to CPU if requested_device was "auto"; if explicitly "cuda", report clearly
                     if self.requested_device == "auto":
                         model = WhisperModel(self.model_name, device="cpu", compute_type="int8")
                         self.actual_device = "cpu"
@@ -140,7 +149,7 @@ class WhisperEngine:
                 silence,
                 language="en",
                 beam_size=1,
-                word_timestamps=True,
+                word_timestamps=False,
                 condition_on_previous_text=False,
                 vad_filter=False,
             )
@@ -167,7 +176,12 @@ class WhisperEngine:
             "error": self.error,
         }
 
-    def transcribe(self, wav_bytes: bytes, language: str = "en", beam_size: int | None = None) -> dict[str, Any]:
+    def transcribe(
+        self,
+        wav_bytes: bytes,
+        language: str = "en",
+        beam_size: int | None = None,
+    ) -> dict[str, Any]:
         if not self._ready_event.is_set():
             self._ready_event.wait(timeout=180)
         if self.status != "ready" or self._model is None:
@@ -183,32 +197,25 @@ class WhisperEngine:
                 audio,
                 language=lang_code,
                 beam_size=bs,
-                word_timestamps=True,
+                word_timestamps=False,
                 condition_on_previous_text=False,
                 vad_filter=False,
                 temperature=0.0,
+                no_speech_threshold=0.85,
+                log_prob_threshold=-1.5,
             )
-            words: list[dict[str, Any]] = []
             text_parts: list[str] = []
             for seg in segments:
-                if seg.text:
-                    text_parts.append(seg.text.strip())
-                for w in seg.words or []:
-                    wtxt = (w.word or "").strip()
-                    if not wtxt:
-                        continue
-                    words.append(
-                        {
-                            "word": wtxt,
-                            "probability": round(float(w.probability), 4),
-                            "start": round(float(w.start), 3),
-                            "end": round(float(w.end), 3),
-                        }
-                    )
+                txt = (seg.text or "").strip()
+                if txt:
+                    text_parts.append(txt)
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
 
+        full_text = " ".join(text_parts).strip()
+        words = [{"word": tok, "probability": 1.0, "start": 0.0, "end": 0.0} for tok in full_text.split() if tok]
+
         return {
-            "text": " ".join(p for p in text_parts if p).strip(),
+            "text": full_text,
             "words": words,
             "elapsed_ms": elapsed_ms,
             "model": self.model_name,
@@ -221,7 +228,6 @@ class WhisperEngine:
 def create_server(host: str, port: int, engine: WhisperEngine) -> ThreadingHTTPServer:
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
-            # Silence default stderr spam
             return
 
         def _send_json(self, status_code: int, payload: dict[str, Any]) -> None:
@@ -282,7 +288,7 @@ def main() -> int:
     parser.add_argument("--model", default="large-v3-turbo")
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--compute-type", default="float16")
-    parser.add_argument("--beam-size", type=int, default=1)
+    parser.add_argument("--beam-size", type=int, default=5)
     args = parser.parse_args()
 
     engine = WhisperEngine(

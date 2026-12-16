@@ -514,12 +514,17 @@ def _serialize_report(
 ) -> dict[str, Any]:
     return {
         "button": report.button,
+        "verdict_level": report.verdict_level,
+        "verdict_title": report.verdict_title,
         "reason": report.reason,
         "combined_score": round(report.combined_score),
         "pron_score": round(report.pron_score),
         "accuracy": round(report.accuracy),
         "fluency": round(report.fluency),
         "completeness": round(report.completeness),
+        "matched_count": report.matched_count,
+        "near_count": report.near_count,
+        "total_ref_words": report.total_ref_words,
         "recognized_text": report.recognized_text,
         "target_phrases": report.target_phrases,
         "target_score": round(report.target_score) if report.target_score is not None else None,
