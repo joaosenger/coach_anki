@@ -25,10 +25,38 @@ from aqt.qt import (
     qconnect,
 )
 
+from .azure_client import AzureError, test_azure_connection
 from .config_model import DEFAULT_CONFIG, merge_with_defaults, parse_config
 from .recorder import MicRecorder, list_audio_inputs
 from .shortcuts import validate_shortcut
 from .whisper_client import WhisperError, default_python_path, server_manager
+
+_PROVIDERS = [
+    ("azure", "Azure Pronunciation Assessment (nuvem — nota por fonema/palavra)"),
+    ("whisper_local", "Whisper GPU Local (RTX 5060 Ti — 100% offline)"),
+]
+
+_AZURE_REGIONS = [
+    "brazilsouth",
+    "eastus",
+    "eastus2",
+    "westus",
+    "westus2",
+    "centralus",
+    "westeurope",
+    "northeurope",
+    "uksouth",
+    "eastasia",
+    "southeastasia",
+    "japaneast",
+]
+
+_AZURE_LANGUAGES = [
+    "en-US",
+    "en-GB",
+    "en-AU",
+    "en-CA",
+]
 
 _WHISPER_MODELS = [
     ("large-v3-turbo", "large-v3-turbo (Recomendado — RTX 5060 Ti, ~2 GB VRAM)"),
@@ -71,8 +99,8 @@ class SettingsDialog(QDialog):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Pronunciation Coach — Configurações (Whisper Local)")
-        self.setMinimumWidth(560)
+        self.setWindowTitle("Pronunciation Coach — Configurações")
+        self.setMinimumWidth(580)
 
         self._raw = merge_with_defaults(raw_config)
         self._cfg = parse_config(self._raw)
@@ -83,6 +111,7 @@ class SettingsDialog(QDialog):
         root = QVBoxLayout(self)
         tabs = QTabWidget(self)
         tabs.addTab(self._build_general_tab(), "Geral")
+        tabs.addTab(self._build_azure_tab(), "Azure")
         tabs.addTab(self._build_whisper_tab(), "Whisper (GPU Local)")
         tabs.addTab(self._build_recording_tab(), "Gravação")
         tabs.addTab(self._build_scoring_tab(), "Sugestão")
@@ -106,6 +135,19 @@ class SettingsDialog(QDialog):
         self._enabled_chk.setChecked(self._cfg.enabled)
         layout.addRow("", self._enabled_chk)
 
+        self._provider_combo = QComboBox(tab)
+        for val, label in _PROVIDERS:
+            self._provider_combo.addItem(label, val)
+            if val == self._cfg.provider:
+                self._provider_combo.setCurrentIndex(self._provider_combo.count() - 1)
+        qconnect(self._provider_combo.currentIndexChanged, self._update_provider_hint)
+        layout.addRow("Motor de avaliação:", self._provider_combo)
+
+        self._provider_hint = QLabel("", tab)
+        self._provider_hint.setWordWrap(True)
+        layout.addRow("", self._provider_hint)
+        self._update_provider_hint()
+
         shortcut_row = QHBoxLayout()
         self._shortcut_edit = QKeySequenceEdit(QKeySequence(self._cfg.retry_shortcut), tab)
         if hasattr(self._shortcut_edit, "setMaximumSequenceLength"):
@@ -126,11 +168,60 @@ class SettingsDialog(QDialog):
 
         scope_label = QLabel(
             "Baralho ativo: somente o tipo de nota <b>Basic-53257</b> (campo <i>Front</i>). "
-            "100% local e gratuito — nenhum áudio sai do seu PC.",
+            "Você pode alternar entre Azure e Whisper local a qualquer momento.",
             tab,
         )
         scope_label.setWordWrap(True)
         layout.addRow("Escopo:", scope_label)
+
+        return tab
+
+    def _build_azure_tab(self) -> QWidget:
+        tab = QWidget(self)
+        layout = QFormLayout(tab)
+
+        key_row = QHBoxLayout()
+        self._azure_key_edit = QLineEdit(self._cfg.azure_key, tab)
+        self._azure_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self._azure_key_edit.setPlaceholderText("Cole aqui a KEY 1 ou KEY 2 do recurso Azure Speech")
+        key_row.addWidget(self._azure_key_edit, 1)
+
+        self._toggle_key_btn = QPushButton("Mostrar", tab)
+        self._toggle_key_btn.setCheckable(True)
+        qconnect(self._toggle_key_btn.toggled, self._toggle_key_visibility)
+        key_row.addWidget(self._toggle_key_btn)
+        layout.addRow("Azure Key:", key_row)
+
+        self._azure_region_combo = QComboBox(tab)
+        self._azure_region_combo.setEditable(True)
+        for region in _AZURE_REGIONS:
+            self._azure_region_combo.addItem(region)
+        self._azure_region_combo.setCurrentText(self._cfg.azure_region)
+        layout.addRow("Região:", self._azure_region_combo)
+
+        self._azure_lang_combo = QComboBox(tab)
+        self._azure_lang_combo.setEditable(True)
+        for lang in _AZURE_LANGUAGES:
+            self._azure_lang_combo.addItem(lang)
+        self._azure_lang_combo.setCurrentText(self._cfg.azure_language)
+        layout.addRow("Idioma:", self._azure_lang_combo)
+
+        test_row = QHBoxLayout()
+        self._test_azure_btn = QPushButton("Testar conexão Azure", tab)
+        qconnect(self._test_azure_btn.clicked, self._test_azure_clicked)
+        test_row.addWidget(self._test_azure_btn)
+        self._azure_status = QLabel("", tab)
+        self._azure_status.setWordWrap(True)
+        test_row.addWidget(self._azure_status, 1)
+        layout.addRow("", test_row)
+
+        tip = QLabel(
+            "Plano <b>Free F0</b>: 5 horas grátis por mês com avaliação por palavra, fonema e prosódia. "
+            "Para ativá-lo, selecione <b>Azure Pronunciation Assessment</b> na aba <i>Geral</i>.",
+            tab,
+        )
+        tip.setWordWrap(True)
+        layout.addRow("", tip)
 
         return tab
 
@@ -167,7 +258,7 @@ class SettingsDialog(QDialog):
         self._beam_spin = QSpinBox(tab)
         self._beam_spin.setRange(1, 5)
         self._beam_spin.setValue(self._cfg.whisper_beam_size)
-        self._beam_spin.setToolTip("1 = menor latência na GPU (~100-200 ms); 2-3 = busca um pouco maior.")
+        self._beam_spin.setToolTip("5 = melhor precisão na RTX 5060 Ti (~200 ms); 1 = mais rápido.")
         layout.addRow("Beam size:", self._beam_spin)
 
         self._port_spin = QSpinBox(tab)
@@ -302,6 +393,52 @@ class SettingsDialog(QDialog):
 
     # --- Handlers ---
 
+    def _update_provider_hint(self, *_args: Any) -> None:
+        prov = str(self._provider_combo.currentData() or "whisper_local")
+        if prov == "azure":
+            self._provider_hint.setText(
+                "<span style='color:#0369a1;'>☁️ Usando <b>Azure Pronunciation Assessment</b> "
+                "(nota detalhada por palavra, fonema e prosódia; não usa VRAM da GPU).</span>"
+            )
+        else:
+            self._provider_hint.setText(
+                "<span style='color:#15803d;'>⚡ Usando <b>Whisper GPU Local</b> "
+                "(100% offline na sua RTX 5060 Ti, avaliação rápida estilo Duolingo).</span>"
+            )
+
+    def _toggle_key_visibility(self, checked: bool) -> None:
+        self._azure_key_edit.setEchoMode(
+            QLineEdit.EchoMode.Normal if checked else QLineEdit.EchoMode.Password
+        )
+        self._toggle_key_btn.setText("Ocultar" if checked else "Mostrar")
+
+    def _test_azure_clicked(self) -> None:
+        key = self._azure_key_edit.text().strip()
+        region = self._azure_region_combo.currentText().strip()
+        lang = self._azure_lang_combo.currentText().strip() or "en-US"
+
+        if not key:
+            self._azure_status.setText("<span style='color:#c62828;'>Cole sua Azure Key primeiro.</span>")
+            return
+
+        self._test_azure_btn.setEnabled(False)
+        self._azure_status.setText("⏳ Testando conexão com a Azure…")
+
+        def task() -> str:
+            return test_azure_connection(key, region, lang)
+
+        def on_done(future: Any) -> None:
+            self._test_azure_btn.setEnabled(True)
+            try:
+                msg = future.result()
+                self._azure_status.setText(f"<span style='color:#15803d;'>✅ {msg}</span>")
+            except AzureError as exc:
+                self._azure_status.setText(f"<span style='color:#c62828;'>❌ {exc}</span>")
+            except Exception as exc:
+                self._azure_status.setText(f"<span style='color:#c62828;'>❌ Erro: {exc}</span>")
+
+        mw.taskman.run_in_background(task, on_done)
+
     def _selected_model(self) -> str:
         idx = self._model_combo.currentIndex()
         txt = self._model_combo.currentText().strip()
@@ -314,6 +451,10 @@ class SettingsDialog(QDialog):
     def _draft_config(self) -> dict[str, Any]:
         updated = dict(self._raw)
         updated["enabled"] = self._enabled_chk.isChecked()
+        updated["provider"] = str(self._provider_combo.currentData() or "whisper_local")
+        updated["azure_key"] = self._azure_key_edit.text().strip()
+        updated["azure_region"] = self._azure_region_combo.currentText().strip() or "brazilsouth"
+        updated["azure_language"] = self._azure_lang_combo.currentText().strip() or "en-US"
         updated["whisper_model"] = self._selected_model()
         updated["whisper_device"] = str(self._device_combo.currentData() or "cuda")
         updated["whisper_compute_type"] = str(self._compute_combo.currentData() or "float16")

@@ -11,6 +11,7 @@ from aqt import mw
 from aqt.qt import QTimer
 from aqt.sound import av_player
 
+from .azure_client import AzureError, assess_pronunciation_azure
 from .config_model import CoachConfig, NoteTypeRule
 from .recorder import MicRecorder
 from .scoring import EvaluationReport, evaluate_report
@@ -94,11 +95,11 @@ class CoachController:
         return False
 
     def _ensure_warmup_background(self) -> None:
-        """Pre-load Whisper into GPU VRAM in the background as soon as review begins."""
+        """Pre-load Whisper into GPU VRAM in the background when using the local provider."""
         if self._warmup_started:
             return
         cfg = self._get_config()
-        if not cfg.enabled or not cfg.auto_start_server:
+        if not cfg.enabled or cfg.provider != "whisper_local" or not cfg.auto_start_server:
             return
         self._warmup_started = True
 
@@ -284,7 +285,13 @@ class CoachController:
         if report is not None:
             self._push_ui_report(report, show_suggestion=True)
         elif self._state == "evaluating":
-            self._push_ui_state("evaluating", "Avaliando na GPU (Whisper local)…")
+            cfg = self._get_config()
+            label = (
+                "Avaliando no Azure…"
+                if cfg.provider == "azure"
+                else "Avaliando na GPU (Whisper local)…"
+            )
+            self._push_ui_state("evaluating", label)
 
     def on_reviewer_did_answer_card(self, reviewer: Any, card: Any, ease: int) -> None:
         self._cancel_active()
@@ -321,8 +328,13 @@ class CoachController:
         cfg = self._get_config()
         payload = json.dumps({"shortcut": cfg.retry_shortcut}, ensure_ascii=False)
         self._eval_js(f"window.pcUpdateShortcut && window.pcUpdateShortcut({payload});")
-        # Allow next review to re-check server with updated model/device settings
         self._warmup_started = False
+        # Release GPU VRAM immediately if user switched away from local Whisper to Azure
+        if cfg.provider != "whisper_local":
+            try:
+                server_manager.stop(cfg.server_port)
+            except Exception:
+                pass
 
     def shutdown(self) -> None:
         self._cancel_active()
@@ -453,21 +465,33 @@ class CoachController:
 
         cfg = self._get_config()
         self._state = "evaluating"
-        health = check_server_health(cfg.server_port, timeout=0.25)
-        if health is None or health.get("status") != "ready":
-            self._push_ui_state(
-                "evaluating",
-                f"Carregando Whisper ({cfg.whisper_model}) na GPU… (só na 1ª vez)",
-            )
+        if cfg.provider == "azure":
+            self._push_ui_state("evaluating", "Avaliando no Azure Pronunciation Assessment…")
         else:
-            self._push_ui_state("evaluating", "Avaliando na GPU (Whisper local)…")
+            health = check_server_health(cfg.server_port, timeout=0.25)
+            if health is None or health.get("status") != "ready":
+                self._push_ui_state(
+                    "evaluating",
+                    f"Carregando Whisper ({cfg.whisper_model}) na GPU… (só na 1ª vez)",
+                )
+            else:
+                self._push_ui_state("evaluating", "Avaliando na GPU (Whisper local)…")
 
         def task() -> EvaluationReport:
-            res: AssessmentResult = assess_pronunciation(
-                wav_bytes=wav_bytes,
-                reference_text=extracted.sentence,
-                cfg=cfg,
-            )
+            if cfg.provider == "azure":
+                res: AssessmentResult = assess_pronunciation_azure(
+                    wav_bytes=wav_bytes,
+                    reference_text=extracted.sentence,
+                    azure_key=cfg.azure_key,
+                    azure_region=cfg.azure_region,
+                    language=cfg.azure_language,
+                )
+            else:
+                res = assess_pronunciation(
+                    wav_bytes=wav_bytes,
+                    reference_text=extracted.sentence,
+                    cfg=cfg,
+                )
             return evaluate_report(
                 res=res,
                 target_phrases=extracted.target_phrases,
@@ -480,7 +504,7 @@ class CoachController:
                 return
             try:
                 report: EvaluationReport = future.result()
-            except WhisperError as exc:
+            except (WhisperError, AzureError) as exc:
                 self._state = "error"
                 msg = str(exc)
                 self._errors[card_id] = msg
@@ -522,6 +546,7 @@ def _serialize_report(
         "accuracy": round(report.accuracy),
         "fluency": round(report.fluency),
         "completeness": round(report.completeness),
+        "prosody": round(report.prosody) if report.prosody is not None else None,
         "matched_count": report.matched_count,
         "near_count": report.near_count,
         "total_ref_words": report.total_ref_words,
@@ -532,6 +557,7 @@ def _serialize_report(
         "elapsed_ms": round(report.elapsed_ms) if report.elapsed_ms is not None else None,
         "device_info": report.device_info,
         "model_name": report.model_name,
+        "provider": report.provider,
         "shortcut": shortcut,
         "show_suggestion": show_suggestion,
         "has_replay": has_replay,
@@ -543,6 +569,7 @@ def _serialize_report(
                 "status": w.status,
                 "is_target": w.is_target,
                 "heard": w.heard,
+                "phonemes": [[p, round(s)] for p, s in w.phonemes],
             }
             for w in report.words
         ],

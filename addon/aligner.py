@@ -187,6 +187,7 @@ class WordAssessment:
     error_type: str  # "None" | "NearMatch" | "Mispronunciation" | "Omission" | "Insertion"
     heard: str | None = None
     probability: float | None = None
+    phonemes: tuple[tuple[str, float], ...] = ()
 
     @property
     def norm(self) -> str:
@@ -202,12 +203,14 @@ class AssessmentResult:
     fluency: float
     completeness: float
     words: list[WordAssessment]
+    prosody: float | None = None
     matched_count: int = 0
     near_count: int = 0
     total_ref_words: int = 0
     elapsed_ms: float | None = None
     device_info: str = ""
     model_name: str = ""
+    provider: str = "whisper_local"
 
 
 def _canonical(word: str) -> str:

@@ -83,11 +83,39 @@ def floats_to_int16_bytes(samples: list[float]) -> bytes:
     return arr.tobytes()
 
 
+def normalize_pcm16_bytes(pcm16: bytes, target_peak: float = 0.88, max_gain: float = 10.0) -> bytes:
+    """Remove DC offset and boost quiet 16-bit mono PCM so speech APIs hear quiet mics clearly."""
+    usable = len(pcm16) - (len(pcm16) % 2)
+    if usable == 0:
+        return b""
+    arr = array("h")
+    arr.frombytes(pcm16[:usable])
+    if not arr:
+        return b""
+
+    mean = sum(arr) / len(arr)
+    centered = [s - mean for s in arr]
+    peak = max((abs(s) for s in centered), default=0.0) / 32768.0
+    if peak <= 0.004:
+        return pcm16[:usable]
+
+    gain = min(max_gain, target_peak / peak)
+    if gain <= 1.05:
+        return pcm16[:usable]
+
+    boosted = array(
+        "h",
+        (max(-32768, min(32767, int(round(s * gain)))) for s in centered),
+    )
+    return boosted.tobytes()
+
+
 def encode_wav_16k_mono(
     raw_pcm: bytes,
     src_rate: int = TARGET_SAMPLE_RATE,
     channels: int = 1,
     sample_format: str = "int16",
+    normalize: bool = False,
 ) -> bytes:
     """Convert raw captured PCM into a 16 kHz, 16-bit, mono RIFF WAV byte string."""
     if src_rate == TARGET_SAMPLE_RATE and channels == 1 and sample_format.lower() == "int16":
@@ -97,6 +125,9 @@ def encode_wav_16k_mono(
         floats = pcm_bytes_to_floats(raw_pcm, sample_format=sample_format, channels=channels)
         resampled = resample_linear(floats, src_rate=src_rate, dst_rate=TARGET_SAMPLE_RATE)
         pcm16 = floats_to_int16_bytes(resampled)
+
+    if normalize:
+        pcm16 = normalize_pcm16_bytes(pcm16)
 
     buf = io.BytesIO()
     with wave.open(buf, "wb") as wf:

@@ -2,7 +2,7 @@
 
 ## Introduction
 
-**Pronunciation Coach** is a 100% local, GPU-accelerated Anki Desktop add-on designed for English sentence review. After an Anki card plays its reference audio, the add-on automatically records the user repeating the sentence, transcribes the speech locally on an NVIDIA GPU (RTX 5060 Ti 8GB) using `faster-whisper`, aligns the transcription word-by-word against the card's reference sentence, displays colored per-word pronunciation feedback (with extra weight on the highlighted target word/phrase), and suggests an Anki review rating (`Again`, `Hard`, `Good`, or `Easy`) when the user clicks **Show answer**.
+**Pronunciation Coach** is an Anki Desktop add-on designed for English sentence review supporting two selectable engines: **Azure Pronunciation Assessment** (word/phoneme/prosody grading in the cloud, free F0 tier up to 5 h/month) and **Local GPU Whisper** (`faster-whisper` running 100% offline on an NVIDIA GPU such as RTX 5060 Ti 8GB). After an Anki card plays its reference audio, the add-on automatically records the user repeating the sentence, evaluates pronunciation using the selected engine, displays colored per-word feedback (with extra weight on the highlighted target word/phrase), and suggests an Anki review rating (`Again`, `Hard`, `Good`, or `Easy`) when the user clicks **Show answer**.
 
 Cards and note templates are never modified in the Anki database, ensuring full compatibility with AnkiWeb, AnkiDroid, and AnkiMobile.
 
@@ -10,6 +10,7 @@ Cards and note templates are never modified in the Anki database, ensuring full 
 
 - **Pronunciation_Coach**: The Anki Desktop add-on package (`addon/`) running inside Anki's embedded Python/PyQt6 runtime.
 - **Anki_Reviewer**: The active card review screen inside Anki Desktop (`aqt.reviewer.Reviewer`).
+- **Azure_Client**: The stdlib-only REST client (`addon/azure_client.py`) calling Azure Speech short-audio Pronunciation Assessment (`Granularity=Phoneme`, `EnableMiscue=True`, `EnableProsodyAssessment=True`) with automatic gain normalization for quiet microphones.
 - **Whisper_Server**: The local HTTP server (`server/whisper_server.py`, default `127.0.0.1:8765`) running in an isolated `.venv` with CUDA/CTranslate2 so GPU libraries never conflict with Anki's embedded runtime.
 - **Text_Extractor**: The pure-Python HTML parser (`addon/text_extract.py`) that strips `[sound:...]` tags and HTML markup to produce a clean reference sentence and highlighted target words.
 - **Mic_Recorder**: The `PyQt6.QtMultimedia.QAudioSource` capture component (`addon/recorder.py`) with energy-based Voice Activity Detection (VAD).
@@ -75,7 +76,8 @@ Cards and note templates are never modified in the Anki database, ensuring full 
 3. THE Whisper_Server SHALL use `hotwords` (lexical biasing) with the reference sentence instead of `initial_prompt`, helping disambiguate rare vocabulary and non-native accents (e.g., `"damming"`) while still faithfully catching omitted or misspoken words.
 4. WHEN a review session begins and `auto_start_server` is enabled, THE Pronunciation_Coach SHALL asynchronously launch the Whisper_Server in the background without displaying a console window (`CREATE_NO_WINDOW`).
 5. WHEN Anki closes (`profile_will_close` / `atexit`), THE Pronunciation_Coach SHALL send `POST /shutdown` to the Whisper_Server so GPU VRAM is released cleanly.
-6. THE Pronunciation_Coach SHALL NEVER send user audio to any external cloud service.
+6. WHERE `provider` is set to `azure`, THE Pronunciation_Coach SHALL send normalized 16 kHz mono WAV audio to Azure Pronunciation Assessment via `Azure_Client` and SHALL NOT start the local Whisper_Server (and SHALL stop it if running, freeing GPU VRAM).
+7. WHERE `provider` is set to `whisper_local`, THE Pronunciation_Coach SHALL NEVER send user audio to any external cloud service.
 
 ---
 
@@ -117,6 +119,8 @@ Cards and note templates are never modified in the Anki database, ensuring full 
 3. WHEN the user selects a shortcut that conflicts with built-in Anki reviewer shortcuts (e.g., `Space`, `R`, `1`–`4`, `Ctrl+Z`), THE Settings_Dialog SHALL display a warning and ask for explicit confirmation before saving.
 4. WHEN the user saves a new retry shortcut during an active review session, THE Pronunciation_Coach SHALL immediately re-register reviewer shortcuts and update the shortcut label in the card panel without requiring an Anki restart.
 5. THE Settings_Dialog SHALL provide:
+   - **Geral** tab: engine selector (**Azure Pronunciation Assessment** vs **Whisper GPU Local**), enable checkbox, and configurable retry shortcut (`QKeySequenceEdit`).
+   - **Azure** tab: subscription key (masked with show/hide toggle), region (`brazilsouth`, etc.), locale (`en-US`/`en-GB`), and **Testar conexão Azure** button.
    - **Whisper (GPU Local)** tab: model selector (`large-v3-turbo`, `distil-large-v3`, `medium.en`, `small.en`, `large-v3`), device (`cuda`/`auto`/`cpu`), compute type (`float16`/`int8_float16`/`int8`), beam size, port, `.venv` Python path, and **Testar GPU / Servidor** and **Reiniciar servidor** buttons.
    - **Gravação** tab: microphone selector, live **Testar microfone** level bar, silence duration, max duration, start delay, and VAD threshold.
    - **Sugestão** tab: Easy/Good/Hard minimum thresholds (validated as `Easy ≥ Good ≥ Hard`) and target word weight percentage.

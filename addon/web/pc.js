@@ -134,6 +134,7 @@
     if (data.no_speech) {
       html += '<div class="pc-error">🔇 ' + esc(data.reason) + "</div>";
     } else {
+      var isAzure = data.provider === "azure";
       var level = data.verdict_level || "good";
       var icon = level === "perfect" || level === "good" ? "✅" : level === "almost" ? "⚠️" : "❌";
       var title = data.verdict_title || "Avaliação";
@@ -157,8 +158,8 @@
         var cls = "pc-word pc-word-" + esc(w.status || "good");
         if (w.is_target) cls += " pc-word-target";
 
-        var tipParts = [w.word];
-        if (w.status === "good") {
+        var tipParts = isAzure ? [w.word + ": " + w.accuracy + "/100"] : [w.word];
+        if (!isAzure && w.status === "good") {
           tipParts.push("Acertou");
         } else if (w.status === "omission") {
           tipParts.push("Palavra não ouvida");
@@ -166,9 +167,21 @@
           tipParts.push("Palavra extra");
         } else if (w.heard && w.heard.toLowerCase() !== w.word.toLowerCase()) {
           tipParts.push('Ouvido: "' + w.heard + '"');
+        } else if (isAzure && w.error_type && w.error_type !== "None") {
+          tipParts.push("Erro: " + w.error_type);
         }
         if (w.is_target) {
           tipParts.push("Destaque");
+        }
+        if (w.phonemes && w.phonemes.length) {
+          tipParts.push(
+            "Fonemas: " +
+              w.phonemes
+                .map(function (p) {
+                  return p[0] + "(" + p[1] + ")";
+                })
+                .join(" ")
+          );
         }
 
         var badgeHtml = "";
@@ -182,6 +195,8 @@
           w.heard.toLowerCase() !== w.word.toLowerCase()
         ) {
           badgeHtml = '<span class="pc-word-score">≠ ' + esc(w.heard) + "</span>";
+        } else if (isAzure) {
+          badgeHtml = '<span class="pc-word-score">' + esc(w.accuracy) + "</span>";
         }
 
         html +=
@@ -196,21 +211,44 @@
       });
       html += "</div>";
 
-      if (data.recognized_text && level !== "perfect") {
-        html +=
-          '<div class="pc-heard-line">🗣️ <b>Ouvido:</b> "' +
-          esc(data.recognized_text) +
-          '"</div>';
-      }
-
-      if (data.elapsed_ms != null) {
-        var gpuTag = data.device_info ? " · " + data.device_info : "";
-        html +=
-          '<div class="pc-metrics"><span>⚡ ' +
-          esc(data.elapsed_ms) +
-          " ms" +
-          esc(gpuTag) +
-          "</span></div>";
+      if (isAzure) {
+        html += '<div class="pc-metrics">';
+        html += "<span><b>Pronúncia:</b> " + esc(data.pron_score) + "</span>";
+        html += "<span><b>Precisão:</b> " + esc(data.accuracy) + "</span>";
+        html += "<span><b>Fluência:</b> " + esc(data.fluency) + "</span>";
+        html += "<span><b>Completude:</b> " + esc(data.completeness) + "</span>";
+        if (data.prosody != null) {
+          html += "<span><b>Prosódia:</b> " + esc(data.prosody) + "</span>";
+        }
+        if (data.elapsed_ms != null) {
+          var cloudTag = data.device_info ? " · " + data.device_info : "";
+          html += "<span>☁️ " + esc(data.elapsed_ms) + " ms" + esc(cloudTag) + "</span>";
+        }
+        html += "</div>";
+        if (data.target_phrases && data.target_phrases.length && data.target_score != null) {
+          html +=
+            '<div class="pc-target-line">🎯 <b>Destaque</b> ("' +
+            esc(data.target_phrases.join(" / ")) +
+            '"): <b>' +
+            esc(data.target_score) +
+            "/100</b></div>";
+        }
+      } else {
+        if (data.recognized_text && level !== "perfect") {
+          html +=
+            '<div class="pc-heard-line">🗣️ <b>Ouvido:</b> "' +
+            esc(data.recognized_text) +
+            '"</div>';
+        }
+        if (data.elapsed_ms != null) {
+          var gpuTag = data.device_info ? " · " + data.device_info : "";
+          html +=
+            '<div class="pc-metrics"><span>⚡ ' +
+            esc(data.elapsed_ms) +
+            " ms" +
+            esc(gpuTag) +
+            "</span></div>";
+        }
       }
     }
 

@@ -6,6 +6,10 @@ import copy
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "enabled": True,
+    "provider": "whisper_local",  # "whisper_local" | "azure"
+    "azure_key": "",
+    "azure_region": "brazilsouth",
+    "azure_language": "en-US",
     "whisper_model": "large-v3-turbo",
     "whisper_device": "cuda",
     "whisper_compute_type": "float16",
@@ -29,7 +33,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "mic_device_id": "",
     "retry_shortcut": "Ctrl+R",
     "thresholds": {
-        "easy": 95,
+        "easy": 90,
         "good": 75,
         "hard": 55,
     },
@@ -46,7 +50,7 @@ class NoteTypeRule:
 
 @dataclass(frozen=True)
 class Thresholds:
-    easy: int = 95
+    easy: int = 90
     good: int = 75
     hard: int = 55
 
@@ -54,6 +58,10 @@ class Thresholds:
 @dataclass(frozen=True)
 class CoachConfig:
     enabled: bool = True
+    provider: str = "whisper_local"
+    azure_key: str = ""
+    azure_region: str = "brazilsouth"
+    azure_language: str = "en-US"
     whisper_model: str = "large-v3-turbo"
     whisper_device: str = "cuda"
     whisper_compute_type: str = "float16"
@@ -86,9 +94,6 @@ def merge_with_defaults(raw: dict[str, Any] | None) -> dict[str, Any]:
         return merged
 
     for key, val in raw.items():
-        if key in ("azure_key", "azure_region"):
-            # Drop legacy Azure keys cleanly
-            continue
         if key == "thresholds" and isinstance(val, dict):
             merged["thresholds"].update(val)
         elif key == "note_types" and isinstance(val, dict):
@@ -114,9 +119,13 @@ def parse_config(raw: dict[str, Any] | None) -> CoachConfig:
             )
 
     th_raw = data.get("thresholds") or {}
-    easy = _clamp_int(th_raw.get("easy", 95), 1, 100)
+    easy = _clamp_int(th_raw.get("easy", 90), 1, 100)
     good = _clamp_int(th_raw.get("good", 75), 1, easy)
     hard = _clamp_int(th_raw.get("hard", 55), 0, good)
+
+    provider = str(data.get("provider", "whisper_local") or "whisper_local").strip().lower()
+    if provider not in ("whisper_local", "azure"):
+        provider = "whisper_local"
 
     device = str(data.get("whisper_device", "cuda") or "cuda").strip().lower()
     if device not in ("cuda", "auto", "cpu"):
@@ -128,6 +137,10 @@ def parse_config(raw: dict[str, Any] | None) -> CoachConfig:
 
     return CoachConfig(
         enabled=bool(data.get("enabled", True)),
+        provider=provider,
+        azure_key=str(data.get("azure_key", "") or "").strip(),
+        azure_region=str(data.get("azure_region", "brazilsouth") or "brazilsouth").strip(),
+        azure_language=str(data.get("azure_language", "en-US") or "en-US").strip(),
         whisper_model=str(data.get("whisper_model", "large-v3-turbo") or "large-v3-turbo").strip(),
         whisper_device=device,
         whisper_compute_type=ctype,

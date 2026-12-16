@@ -15,6 +15,7 @@ class WordFeedback:
     status: str  # "good" | "warn" | "bad" | "omission" | "insertion"
     is_target: bool
     heard: str | None = None
+    phonemes: tuple[tuple[str, float], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -28,6 +29,7 @@ class EvaluationReport:
     accuracy: float
     fluency: float
     completeness: float
+    prosody: float | None
     matched_count: int
     near_count: int
     total_ref_words: int
@@ -39,6 +41,7 @@ class EvaluationReport:
     elapsed_ms: float | None = None
     device_info: str = ""
     model_name: str = ""
+    provider: str = "whisper_local"
 
 
 def _match_target_indices(words: list[WordAssessment], target_words: list[str]) -> set[int]:
@@ -105,6 +108,7 @@ def evaluate_report(
             accuracy=0.0,
             fluency=0.0,
             completeness=0.0,
+            prosody=None,
             matched_count=0,
             near_count=0,
             total_ref_words=total,
@@ -116,6 +120,7 @@ def evaluate_report(
             elapsed_ms=res.elapsed_ms,
             device_info=res.device_info,
             model_name=res.model_name,
+            provider=res.provider,
         )
 
     target_indices = _match_target_indices(res.words, target_words)
@@ -134,6 +139,7 @@ def evaluate_report(
                 status=_classify_word(w),
                 is_target=is_target,
                 heard=w.heard,
+                phonemes=w.phonemes,
             )
         )
 
@@ -141,7 +147,9 @@ def evaluate_report(
     if target_word_objs:
         target_score = sum(w.accuracy for w in target_word_objs) / len(target_word_objs)
 
-    count_label = f"{matched}/{total} palavras"
+    count_label = (
+        f"Nota {res.pron_score:.0f}/100" if res.provider == "azure" else f"{matched}/{total} palavras"
+    )
 
     if any(w.error_type == "Omission" for w in target_word_objs):
         return EvaluationReport(
@@ -154,6 +162,7 @@ def evaluate_report(
             accuracy=res.accuracy,
             fluency=res.fluency,
             completeness=res.completeness,
+            prosody=res.prosody,
             matched_count=matched,
             near_count=near,
             total_ref_words=total,
@@ -164,6 +173,7 @@ def evaluate_report(
             elapsed_ms=res.elapsed_ms,
             device_info=res.device_info,
             model_name=res.model_name,
+            provider=res.provider,
         )
 
     if res.completeness < 50:
@@ -177,6 +187,7 @@ def evaluate_report(
             accuracy=res.accuracy,
             fluency=res.fluency,
             completeness=res.completeness,
+            prosody=res.prosody,
             matched_count=matched,
             near_count=near,
             total_ref_words=total,
@@ -187,6 +198,7 @@ def evaluate_report(
             elapsed_ms=res.elapsed_ms,
             device_info=res.device_info,
             model_name=res.model_name,
+            provider=res.provider,
         )
 
     weight = cfg.target_weight if target_score is not None else 0.0
@@ -194,27 +206,28 @@ def evaluate_report(
         target_score if target_score is not None else res.pron_score
     )
 
+    summary = f"{combined:.0f}/100" if res.provider == "azure" else f"{count_label} ({combined:.0f}%)"
     th = cfg.thresholds
     if combined >= th.easy:
         button = "Easy"
         verdict_level = "perfect"
         verdict_title = "Frase perfeita!" if matched == total else "Excelente!"
-        reason = f"{count_label} ({combined:.0f}%)"
+        reason = summary
     elif combined >= th.good:
         button = "Good"
         verdict_level = "good"
         verdict_title = "Muito bem!"
-        reason = f"{count_label} ({combined:.0f}%)"
+        reason = summary
     elif combined >= th.hard:
         button = "Hard"
         verdict_level = "almost"
         verdict_title = "Quase lá"
-        reason = f"{count_label} ({combined:.0f}%)"
+        reason = summary
     else:
         button = "Again"
         verdict_level = "retry"
         verdict_title = "Tente novamente"
-        reason = f"{count_label} ({combined:.0f}%)"
+        reason = summary
 
     return EvaluationReport(
         button=button,
@@ -226,6 +239,7 @@ def evaluate_report(
         accuracy=res.accuracy,
         fluency=res.fluency,
         completeness=res.completeness,
+        prosody=res.prosody,
         matched_count=matched,
         near_count=near,
         total_ref_words=total,
@@ -236,4 +250,5 @@ def evaluate_report(
         elapsed_ms=res.elapsed_ms,
         device_info=res.device_info,
         model_name=res.model_name,
+        provider=res.provider,
     )
