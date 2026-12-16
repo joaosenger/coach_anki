@@ -85,6 +85,25 @@ class TestAligner(unittest.TestCase):
         self.assertTrue(all(w.error_type == "None" for w in res.words))
         self.assertEqual(res.completeness, 100.0)
 
+    def test_compound_words_split_and_glued(self) -> None:
+        # Reference has "hydro power" (2 words), Whisper returns "hydropower" (1 word)
+        res1 = align_transcription(
+            "Engineers discussed damming the river for hydro power.",
+            "Engineers discussed damning the river for hydropower.",
+            [SpokenWord(w) for w in "Engineers discussed damning the river for hydropower.".split()],
+        )
+        self.assertEqual(res1.matched_count, 8)
+        self.assertEqual(res1.pron_score, 100.0)
+
+        # Reverse: reference has "hydropower" (1 word), Whisper returns "hydro power" (2 words)
+        res2 = align_transcription(
+            "They generate hydropower.",
+            "They generate hydro power.",
+            [SpokenWord(w) for w in "They generate hydro power.".split()],
+        )
+        self.assertEqual(res2.matched_count, 3)
+        self.assertEqual(res2.pron_score, 100.0)
+
     def test_empty_speech_returns_nomatch(self) -> None:
         res = align_transcription("Hello world.", "", [])
         self.assertEqual(res.recognition_status, "NoMatch")

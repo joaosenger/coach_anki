@@ -181,6 +181,7 @@ class WhisperEngine:
         wav_bytes: bytes,
         language: str = "en",
         beam_size: int | None = None,
+        hotwords: str | None = None,
     ) -> dict[str, Any]:
         if not self._ready_event.is_set():
             self._ready_event.wait(timeout=180)
@@ -190,6 +191,7 @@ class WhisperEngine:
         audio = _wav_bytes_to_float32_16k(wav_bytes)
         lang_code = (language or "en").split("-")[0].strip().lower() or "en"
         bs = max(1, int(beam_size if beam_size is not None else self.beam_size))
+        hw = (hotwords or "").strip() or None
 
         t0 = time.perf_counter()
         with self._lock:
@@ -197,6 +199,7 @@ class WhisperEngine:
                 audio,
                 language=lang_code,
                 beam_size=bs,
+                hotwords=hw,
                 word_timestamps=False,
                 condition_on_previous_text=False,
                 vad_filter=False,
@@ -266,9 +269,15 @@ def create_server(host: str, port: int, engine: WhisperEngine) -> ThreadingHTTPS
                 lang = (qs.get("language") or ["en"])[0]
                 beam_raw = (qs.get("beam_size") or [None])[0]
                 beam = int(beam_raw) if beam_raw and beam_raw.isdigit() else None
+                hotwords = (qs.get("hotwords") or [None])[0]
 
                 try:
-                    result = engine.transcribe(wav_bytes, language=lang, beam_size=beam)
+                    result = engine.transcribe(
+                        wav_bytes,
+                        language=lang,
+                        beam_size=beam,
+                        hotwords=hotwords,
+                    )
                     self._send_json(200, result)
                 except Exception as exc:
                     self._send_json(500, {"error": str(exc)})

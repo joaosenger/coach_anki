@@ -104,6 +104,7 @@ _HOMOPHONE_GROUPS: list[tuple[str, ...]] = [
     ("way", "weigh"),
     ("principle", "principal"),
     ("than", "then"),
+    ("damming", "damning"),
 ]
 
 _HOMOPHONE_CANONICAL: dict[str, str] = {}
@@ -296,7 +297,40 @@ def _reconcile_contractions(ref_norms: list[str], hyp: list[SpokenWord]) -> list
             final.append(SpokenWord(word=exp[1], probability=sw.probability, start=sw.start, end=sw.end))
         else:
             final.append(sw)
-    return final
+    # Pass 3: reconcile compound words glued or split differently (e.g. "hydropower" <-> "hydro power")
+    ref_compound_pairs = {
+        (ref_norms[k] + ref_norms[k + 1]): (ref_norms[k], ref_norms[k + 1])
+        for k in range(len(ref_norms) - 1)
+    }
+    split_compounds: list[SpokenWord] = []
+    for sw in final:
+        pair_match = ref_compound_pairs.get(sw.norm)
+        if pair_match and sw.norm not in ref_set:
+            split_compounds.append(SpokenWord(word=pair_match[0], probability=sw.probability, start=sw.start, end=sw.end))
+            split_compounds.append(SpokenWord(word=pair_match[1], probability=sw.probability, start=sw.start, end=sw.end))
+        else:
+            split_compounds.append(sw)
+
+    # Pass 4: merge two adjacent spoken words if their concatenation is a single word in ref
+    glued_compounds: list[SpokenWord] = []
+    i = 0
+    while i < len(split_compounds):
+        if i + 1 < len(split_compounds):
+            combined = split_compounds[i].norm + split_compounds[i + 1].norm
+            if combined in ref_set and split_compounds[i].norm not in ref_set:
+                glued_compounds.append(
+                    SpokenWord(
+                        word=combined,
+                        probability=min(split_compounds[i].probability, split_compounds[i + 1].probability),
+                        start=split_compounds[i].start,
+                        end=split_compounds[i + 1].end,
+                    )
+                )
+                i += 2
+                continue
+        glued_compounds.append(split_compounds[i])
+        i += 1
+    return glued_compounds
 
 
 def _word_similarity(a: str, b: str) -> float:

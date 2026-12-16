@@ -211,7 +211,11 @@ def assess_pronunciation(
     server_manager.ensure_running(cfg)
 
     query = urllib.parse.urlencode(
-        {"language": cfg.language, "beam_size": str(cfg.whisper_beam_size)}
+        {
+            "language": cfg.language,
+            "beam_size": str(cfg.whisper_beam_size),
+            "hotwords": reference_text.strip(),
+        }
     )
     url = f"{_base_url(cfg.server_port)}/transcribe?{query}"
     req = urllib.request.Request(
